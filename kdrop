@@ -313,6 +313,14 @@ def read_job(kind):
 
 
 def systemctl(*args):
+    # systemctl rejects a whole stop or reset-failed ("Failed to enqueue jobs: Unit … not
+    # loaded") when any unit named isn't loaded, and idle transient units aren't. One call
+    # per unit, so the ones that are running still get stopped.
+    if args[0] in ("stop", "reset-failed") and len(args) > 2:
+        r = None
+        for unit in args[1:]:
+            r = subprocess.run(["systemctl", "--user", args[0], unit], capture_output=True, text=True)
+        return r
     return subprocess.run(["systemctl", "--user", *args], capture_output=True, text=True)
 
 
