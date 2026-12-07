@@ -313,6 +313,14 @@ def read_job(kind):
 
 
 def systemctl(*args):
+    # systemctl rejects a whole stop or reset-failed ("Failed to enqueue jobs: Unit … not
+    # loaded") when any unit named isn't loaded, and idle transient units aren't. One call
+    # per unit, so the ones that are running still get stopped.
+    if args[0] in ("stop", "reset-failed") and len(args) > 2:
+        r = None
+        for unit in args[1:]:
+            r = subprocess.run(["systemctl", "--user", args[0], unit], capture_output=True, text=True)
+        return r
     return subprocess.run(["systemctl", "--user", *args], capture_output=True, text=True)
 
 
@@ -526,8 +534,12 @@ def job_send(items, to):
             return 0
         msg = last.removeprefix("owly: ") or f"owly exited with {rc}"
         if "declin" in msg.lower():
-            msg = f"{peer or to} declined"
-        elif "looking for" in msg.lower() or "not found" in msg.lower() or not peer:
+            # the recipient said no: not an error
+            who = peer or to
+            write_job("send", state="declined", files=label, peer=who, text=f"Declined by {who}")
+            notify(f"Declined by {who}", label, "dialog-information")
+            return 0
+        if "looking for" in msg.lower() or "not found" in msg.lower() or not peer:
             msg = f"{to} not found. Is it unlocked, nearby and set to AirDrop: Everyone?"
         write_job("send", state="error", files=label, text=msg)
         notify("AirDrop send failed", msg, "dialog-error")
